@@ -1,0 +1,53 @@
+{
+  "name": "@kb-kit/cli",
+  "version": "0.1.0",
+  "description": "The KBKit command-line interface: scaffold, preview, validate and deploy knowledge bases.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "kbkit": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "starters",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kb-kit/cli.git"
+  },
+  "homepage": "https://kbkit.com/docs/cli",
+  "keywords": [
+    "kbkit",
+    "docs",
+    "knowledge-base",
+    "cli",
+    "documentation"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "commander": "^14.0.3",
+    "marked": "^18.4.1",
+    "picocolors": "^1.1.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
