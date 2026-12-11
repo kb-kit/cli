@@ -98,22 +98,19 @@ Inputs: `command`, `args`, `working-directory`, `token`, `api-url`, `version`. O
 
 Either way, the sidebar order, URLs and heading anchors are computed with the same rules KBKit uses on sync.
 
-## How it compares to Mintlify's CLI
+## Highlights
 
-|                        | KBKit CLI                                                                                                        | Mintlify CLI            |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `--json` output        | Every command                                                                                                    | A few commands          |
-| Documented exit codes  | All commands                                                                                                     | Partial                 |
-| Telemetry              | None                                                                                                             | On by default           |
-| Login                  | Browser device code, OS keychain                                                                                 | Browser                 |
-| Validation             | Frontmatter, components, links, anchors, images, OpenAPI, accessibility, plus server-side parser with `--remote` | Broken links, OpenAPI   |
-| Link-safe renames      | URL and `.md` links                                                                                              | Yes                     |
-| External link checking | Concurrency and timeouts                                                                                         | —                       |
-| Official GitHub Action | Yes                                                                                                              | —                       |
-| MCP install            | Claude Code, Cursor, VS Code, Windsurf                                                                           | —                       |
-| `llms.txt` preview     | Yes                                                                                                              | —                       |
-| Deploy from the CLI    | Yes, with live status                                                                                            | Via git push            |
-| Preview runtime        | Shipped in the package                                                                                           | Downloaded on first run |
+- **`--json` output** on every command, and documented exit codes for scripting and CI.
+- **No telemetry.**
+- **Login** with a browser device code; tokens are stored in the OS keychain.
+- **Validation** of frontmatter, components, links, anchors, images, OpenAPI specs and accessibility, plus KBKit's server-side parser with `--remote`.
+- **Link-safe renames** that update URL and `.md` links.
+- **External link checking** with concurrency and timeouts.
+- **Official GitHub Action.**
+- **MCP install** for Claude Code, Cursor, VS Code and Windsurf.
+- **`llms.txt` preview.**
+- **Deploy from the CLI** with live status.
+- **Preview runtime shipped in the package**, so there's nothing extra to download on first run.
 
 ## Privacy
 
