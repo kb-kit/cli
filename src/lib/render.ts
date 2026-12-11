@@ -71,7 +71,7 @@ export function renderLocally(markdown: string): string {
         .replace(/::badge\{[^}]*text="([^"]*)"[^}]*\}/g, '<span class="kbkit-badge">$1</span>')
         .replace(/::image\{([^}]*)\}/g, (_match, props: string) => {
           const src = /src="([^"]*)"/.exec(props)?.[1] ?? '';
-          const alt = /alt="([^"]*)"/.exec(props)?.[1] ?? '';
+          const alt = (/alt="([^"]*)"/.exec(props) ?? /caption="([^"]*)"/.exec(props))?.[1] ?? '';
           return `<img src="${src}" alt="${alt}">`;
         }),
     );

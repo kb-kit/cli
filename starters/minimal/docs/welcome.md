@@ -11,3 +11,5 @@ kbkit dev
 ```
 
 Add more pages as `.md` files. Folders become sidebar categories.
+
+When plain markdown isn't enough, try [components](/basics/components): callouts, tabs, steps and more.
