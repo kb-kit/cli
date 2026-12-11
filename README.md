@@ -21,6 +21,18 @@ kbkit validate           # frontmatter, components, links, images, OpenAPI, acce
 kbkit deploy             # sync the git-backed KB now and stream the result
 ```
 
+## Starters
+
+`kbkit init` scaffolds a knowledge base you can read to learn KBKit. Every starter passes `kbkit validate --strict` as generated.
+
+| Starter   | What you get                                                                                                                                                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs`    | A guided tour in 26 pages. Getting started explains how KBKit turns a folder into a site. Writing covers markdown, frontmatter, folders and ordering, links and anchors, images, writing great docs and publishing. Components has one page per component group, each showing the rendered result followed by its source. |
+| `api`     | API docs for a sample shipping API: an overview (authentication, errors, pagination), guides that link into the reference and use the API field components, a changelog, and an OpenAPI 3.1 spec with auth, cursor pagination, a shared error schema, enums, nested objects, a multipart upload and examples throughout.  |
+| `minimal` | Three pages and one category, plus a pointer to the component tour in the `docs` starter.                                                                                                                                                                                                                                 |
+
+Each starter includes a README covering the folder layout, previewing with `kbkit dev`, validating, deploying and connecting git sync.
+
 ## Commands
 
 | Command                           | What it does                                                                                                                                                                                                             |

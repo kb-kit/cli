@@ -44,13 +44,16 @@ describe('built kbkit binary', () => {
     }
   });
 
-  it('scaffolds a project and validates it as JSON', async () => {
-    const cwd = tempDir();
-    expect((await kbkit(['init', 'site', '--starter', 'docs', '--yes'], { cwd })).code).toBe(0);
-    const result = await kbkit(['validate', '--json'], { cwd: join(cwd, 'site') });
-    expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, summary: { errors: 0 } });
-  });
+  it.each(['docs', 'api', 'minimal'])(
+    'scaffolds the %s starter and validates it strictly as JSON',
+    async (starter) => {
+      const cwd = tempDir();
+      expect((await kbkit(['init', 'site', '--starter', starter, '--yes'], { cwd })).code).toBe(0);
+      const result = await kbkit(['validate', '--strict', '--json'], { cwd: join(cwd, 'site') });
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, summary: { errors: 0, warnings: 0 } });
+    },
+  );
 
   it('authenticates with KBKIT_TOKEN against the API', async () => {
     const result = await kbkit(['whoami', '--json'], {

@@ -31,6 +31,10 @@ export const BLOCK_COMPONENTS = new Set([
   'banner',
   'ai-prompt',
   'chart',
+  'tree',
+  'expandable',
+  'param-field',
+  'response-field',
   'note',
   'tip',
   'warning',
@@ -51,6 +55,14 @@ export interface ValidateOptions {
 }
 
 const isExternal = (target: string): boolean => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(target);
+
+/**
+ * Routes every knowledge base serves besides its pages: the API reference, Code Explorer,
+ * MCP install page, search and the files generated for AI tools. Links to them are valid
+ * even though no markdown file produces them.
+ */
+const BUILT_IN_ROUTE =
+  /^\/(_api|_code|_mcp|search)(\/|$)|^\/(llms\.txt|llms-full\.txt|skill\.md|skill\.zip)$/;
 
 export function resolveRelative(fromFile: string, target: string): string {
   return posix.normalize(posix.join(posix.dirname(fromFile), target)).replace(/^(\.\/)+/, '');
@@ -303,6 +315,9 @@ export function checkInternalLinks(project: Project): Diagnostic[] {
         diagnostics.push({ severity, rule, file: page.path, line: link.line, message });
       };
 
+      if (BUILT_IN_ROUTE.test(path)) {
+        continue;
+      }
       if (path === '') {
         if (anchor && !page.scan.headings.some((heading) => heading.id === anchor)) {
           fail('warning', 'link.anchor_missing', `Anchor \`#${anchor}\` does not exist on this page.`);

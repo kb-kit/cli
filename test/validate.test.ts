@@ -81,6 +81,49 @@ describe('kbkit validate', () => {
     expect(bad.stderr).toContain('Unknown rule group');
   });
 
+  it('knows every component KBKit renders, captions as alt text and built-in routes', async () => {
+    const dir = writeProject({
+      'kbkit.json': '{"root":"docs"}',
+      'docs/a/page.md': [
+        '# Page',
+        '',
+        ':::tree{title="Files"}',
+        '- src/',
+        '  - **index.ts** # entry point',
+        ':::',
+        '',
+        ':::::response-field{name="data" type="object[]" required}',
+        '::::expandable{title="Show child attributes"}',
+        ':::param-field{name="id" type="string" location="path" required}',
+        'The ID.',
+        ':::',
+        '::::',
+        ':::::',
+        '',
+        '::image{src="../img/shot.svg" caption="The dashboard" frame="browser"}',
+        '',
+        '[Reference](/_api) [Explorer](/_api/acme/explorer) [Code](/_code) [MCP](/_mcp) [Index](/llms.txt)',
+        '[Full](/llms-full.txt) [Skill](/skill.md)',
+      ].join('\n'),
+      'docs/img/shot.svg': '<svg/>',
+    });
+    const result = await runCli(['validate', '--strict', '--json'], { cwd: dir });
+    expect(result.json<{ diagnostics: unknown[] }>().diagnostics).toEqual([]);
+    expect(result.code).toBe(0);
+  });
+
+  it('still reports images without alt text or caption, and pages missing under built-in names', async () => {
+    const dir = writeProject({
+      'kbkit.json': '{"root":"docs"}',
+      'docs/a/page.md':
+        '# Page\n\n::image{src="../img/shot.svg"}\n\n[Gone](/api-docs/intro) [Also gone](/_apix)\n',
+      'docs/img/shot.svg': '<svg/>',
+    });
+    const result = await runCli(['validate', '--json'], { cwd: dir });
+    const rules = result.json<{ diagnostics: Array<{ rule: string }> }>().diagnostics.map((d) => d.rule);
+    expect(rules).toEqual(['a11y.image_alt', 'link.broken', 'link.broken']);
+  });
+
   it('exits 2 when the docs root does not exist', async () => {
     const result = await runCli(['validate', '--json'], {
       cwd: writeProject({ 'kbkit.json': '{"root":"nope"}' }),

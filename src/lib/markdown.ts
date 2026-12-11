@@ -146,7 +146,8 @@ export function scanMarkdown(body: string, firstLine = 1): ScannedMarkdown {
       result.inlineDirectives.push({ name: match[1]!, line: lineNumber });
       const src = /src="([^"]+)"/.exec(match[2] ?? '');
       if (match[1] === 'image' && src) {
-        const alt = /alt="([^"]*)"/.exec(match[2] ?? '');
+        // KBKit renders the caption as the image's alt text.
+        const alt = /alt="([^"]*)"/.exec(match[2] ?? '') ?? /caption="([^"]*)"/.exec(match[2] ?? '');
         result.images.push({ src: src[1]!, alt: alt ? alt[1]! : null, line: lineNumber });
       }
     }

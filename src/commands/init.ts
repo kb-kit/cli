@@ -7,9 +7,9 @@ import { CliError, ExitCode } from '../lib/exit-codes.js';
 import { PROJECT_FILE, toPosix } from '../lib/project.js';
 
 export const STARTERS = {
-  docs: 'Product docs: getting started, guides, components and an image',
-  api: 'API reference: overview pages plus an OpenAPI 3.1 spec',
-  minimal: 'Two pages and one category',
+  docs: 'A guided tour: writing guides and a page for every KBKit component',
+  api: 'API docs: guides, API fields and an OpenAPI 3.1 spec for the API reference',
+  minimal: 'Three pages and one category',
 } as const;
 export type StarterName = keyof typeof STARTERS;
 

@@ -1,23 +1,949 @@
 openapi: 3.1.0
 info:
   title: "{{name}} API"
-  version: 1.0.0
+  version: 2.4.0
+  summary: Create shipments, buy labels, track parcels and get notified when they move.
+  description: |
+    An example shipping API, included with the KBKit `api` starter so you can see how KBKit turns an
+    OpenAPI 3.1 spec into an interactive API reference. Replace this file with your own spec.
+
+    **Authentication.** Send a secret key as a bearer token: `Authorization: Bearer sk_test_…`. Keys that
+    start with `sk_test_` work against test data only and never buy real labels.
+
+    **Pagination.** List endpoints return `data` and `next_cursor`. Pass the cursor back as `cursor` to get
+    the next page; it is `null` on the last page.
+
+    **Errors.** Every error has the same shape: `{"error": {"type", "code", "message", "param", "request_id"}}`.
+
+    **Rate limits.** 100 requests per second per key. A `429` response carries a `Retry-After` header.
+  contact:
+    name: API support
+    email: api-support@example.com
+    url: https://example.com/support
+  license:
+    name: MIT
+    identifier: MIT
 servers:
-  - url: https://api.example.com/v1
+  - url: https://api.example.com/v2
+    description: Production
+  - url: https://sandbox.api.example.com/v2
+    description: Sandbox, with test data only
+security:
+  - bearerAuth: []
+tags:
+  - name: Shipments
+    description: A shipment moves one parcel from an origin address to a destination address.
+  - name: Tracking
+    description: Carrier scans and status changes for a shipment.
+  - name: Documents
+    description: Customs forms, invoices and other files attached to a shipment.
+  - name: Rates
+    description: Price quotes from every carrier for a parcel, before you create a shipment.
+  - name: Webhooks
+    description: Endpoints on your server that receive events when shipments change.
+
 paths:
-  /widgets:
+  /shipments:
     get:
-      summary: List widgets
-      operationId: listWidgets
+      tags: [Shipments]
+      operationId: listShipments
+      summary: List shipments
+      description: Returns your shipments, newest first. Filter by status or creation date.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          description: Only return shipments in this status.
+          schema:
+            $ref: "#/components/schemas/ShipmentStatus"
+        - name: created_after
+          in: query
+          description: Only return shipments created after this time, in ISO 8601.
+          schema:
+            type: string
+            format: date-time
+            example: "2026-12-01T00:00:00Z"
       responses:
         "200":
-          description: A list of widgets.
+          description: A page of shipments.
+          headers:
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimitRemaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShipmentList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Shipments]
+      operationId: createShipment
+      summary: Create a shipment
+      description: |
+        Creates a shipment and buys its label from the chosen carrier. The response includes a link to the
+        label PDF. Send an `Idempotency-Key` so that a retried request never buys a second label.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShipmentCreate"
+            examples:
+              domestic:
+                summary: A domestic parcel
+                value:
+                  service: standard
+                  from:
+                    name: Acme Warehouse
+                    line1: Unit 4, Harbour Trading Estate
+                    city: Bristol
+                    postal_code: BS1 6AA
+                    country: GB
+                  to:
+                    name: Ada Lovelace
+                    line1: 12 Example Street
+                    city: London
+                    postal_code: N1 7AB
+                    country: GB
+                    email: ada@example.com
+                  parcel:
+                    weight_grams: 1200
+                    length_cm: 30
+                    width_cm: 20
+                    height_cm: 10
+                  reference: order-10482
+              international:
+                summary: An international parcel with customs details
+                value:
+                  service: express
+                  from:
+                    name: Acme Warehouse
+                    line1: Unit 4, Harbour Trading Estate
+                    city: Bristol
+                    postal_code: BS1 6AA
+                    country: GB
+                  to:
+                    name: Grace Hopper
+                    line1: 200 Example Avenue
+                    city: Arlington
+                    state: VA
+                    postal_code: "22201"
+                    country: US
+                    phone: "+1 555 0100"
+                  parcel:
+                    weight_grams: 800
+                    length_cm: 25
+                    width_cm: 18
+                    height_cm: 6
+                  customs:
+                    contents: merchandise
+                    items:
+                      - description: Cotton T-shirt
+                        quantity: 2
+                        value: { amount: 2500, currency: GBP }
+                        hs_code: "610910"
+                        origin_country: PT
+      responses:
+        "201":
+          description: The shipment was created and its label bought.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Shipment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /shipments/{shipment_id}:
+    get:
+      tags: [Shipments]
+      operationId: getShipment
+      summary: Retrieve a shipment
+      description: Returns one shipment with its current status and latest tracking event.
+      parameters:
+        - $ref: "#/components/parameters/ShipmentId"
+      responses:
+        "200":
+          description: The shipment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Shipment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /shipments/{shipment_id}/cancel:
+    post:
+      tags: [Shipments]
+      operationId: cancelShipment
+      summary: Cancel a shipment
+      description: |
+        Cancels a shipment that the carrier hasn't collected yet and refunds its label. Shipments that are
+        already `in_transit` can't be cancelled.
+      parameters:
+        - $ref: "#/components/parameters/ShipmentId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  description: Why the shipment was cancelled, for your own records.
+                  maxLength: 500
+                  example: The customer changed the delivery address.
+      responses:
+        "200":
+          description: The cancelled shipment, with `status` set to `cancelled`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Shipment"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The carrier has already collected the shipment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  type: invalid_request
+                  code: shipment_not_cancellable
+                  message: Shipment ship_8f2k4d is in_transit and can no longer be cancelled.
+                  param: null
+                  request_id: req_7Hq2LmX9
+
+  /shipments/{shipment_id}/events:
+    get:
+      tags: [Tracking]
+      operationId: listShipmentEvents
+      summary: List tracking events
+      description: Returns the carrier scans for a shipment, newest first.
+      parameters:
+        - $ref: "#/components/parameters/ShipmentId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of tracking events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingEventList"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /shipments/{shipment_id}/documents:
+    post:
+      tags: [Documents]
+      operationId: uploadShipmentDocument
+      summary: Upload a document
+      description: |
+        Attaches a file to a shipment, such as a commercial invoice the carrier needs for customs. Send the
+        request as `multipart/form-data`. Files can be PDF, PNG or JPEG, up to 10 MB.
+      parameters:
+        - $ref: "#/components/parameters/ShipmentId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, type]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The file to upload.
+                type:
+                  $ref: "#/components/schemas/DocumentType"
+                description:
+                  type: string
+                  maxLength: 200
+                  description: A note shown next to the document in the dashboard.
+                  example: Commercial invoice for order 10482
+            encoding:
+              file:
+                contentType: application/pdf, image/png, image/jpeg
+      responses:
+        "201":
+          description: The uploaded document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          description: The file is larger than 10 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  type: invalid_request
+                  code: file_too_large
+                  message: Files can be at most 10 MB.
+                  param: file
+                  request_id: req_8Wc1NvB5
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /rates:
+    post:
+      tags: [Rates]
+      operationId: getRates
+      summary: Get rates
+      description: Quotes a price and a delivery estimate from every carrier that can take the parcel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, parcel]
+              properties:
+                from:
+                  $ref: "#/components/schemas/Address"
+                to:
+                  $ref: "#/components/schemas/Address"
+                parcel:
+                  $ref: "#/components/schemas/Parcel"
+      responses:
+        "200":
+          description: The available rates, cheapest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Rate"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /webhook-endpoints:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookEndpoints
+      summary: List webhook endpoints
+      description: Returns the webhook endpoints registered for your account.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of webhook endpoints.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WebhookEndpoint"
+                  next_cursor:
+                    type: [string, "null"]
+                    example: null
+    post:
+      tags: [Webhooks]
+      operationId: createWebhookEndpoint
+      summary: Create a webhook endpoint
+      description: |
+        Registers a URL that receives events. The response includes the endpoint's signing `secret`. It is
+        shown only once, so store it straight away.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, events]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: An HTTPS URL on your server.
+                  example: https://shop.example.com/webhooks/shipping
+                events:
+                  type: array
+                  description: The events to send to this endpoint.
+                  items:
+                    $ref: "#/components/schemas/EventType"
+                  example: [shipment.in_transit, shipment.delivered]
+      responses:
+        "201":
+          description: The new endpoint, including its signing secret.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/WebhookEndpoint"
+                  - type: object
+                    properties:
+                      secret:
+                        type: string
+                        description: Used to verify the `Acme-Signature` header. Shown only once.
+                        example: whsec_example_only
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /webhook-endpoints/{endpoint_id}:
+    delete:
+      tags: [Webhooks]
+      operationId: deleteWebhookEndpoint
+      summary: Delete a webhook endpoint
+      description: Stops sending events to the endpoint. Events already queued for it are dropped.
+      parameters:
+        - name: endpoint_id
+          in: path
+          required: true
+          description: The webhook endpoint's ID.
+          schema:
+            type: string
+            example: we_3Kd9Lp
+      responses:
+        "204":
+          description: The endpoint was deleted.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+webhooks:
+  shipmentUpdated:
+    post:
+      summary: Shipment updated
+      description: Sent to your webhook endpoints when a shipment's status changes.
+      parameters:
+        - name: Acme-Signature
+          in: header
+          required: true
+          description: "`t=<timestamp>,v1=<signature>`: an HMAC-SHA256 of `<timestamp>.<body>`, keyed with the endpoint's secret."
+          schema:
+            type: string
+            example: t=1765540800,v1=3f6c0d…
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Event"
+      responses:
+        "200":
+          description: Return any 2xx status within 10 seconds to acknowledge the event.
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A secret key from **Settings → API keys** in the dashboard. Test keys start with `sk_test_`.
+
+  parameters:
+    ShipmentId:
+      name: shipment_id
+      in: path
+      required: true
+      description: The shipment's ID.
+      schema:
+        type: string
+        example: ship_8f2k4d
+    Limit:
+      name: limit
+      in: query
+      description: How many results to return, from 1 to 100.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` from the previous page. Leave it out to get the first page.
+      schema:
+        type: string
+        example: eyJpZCI6InNoaXBfOGYyazRkIn0
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: A unique value, such as a UUID. Retrying with the same key returns the original response.
+      schema:
+        type: string
+        maxLength: 255
+        example: 5f0c7d3e-2b1a-4c8e-9d6f-1a2b3c4d5e6f
+
+  headers:
+    RateLimitRemaining:
+      description: Requests left in the current one-second window.
+      schema:
+        type: integer
+        example: 97
+
+  responses:
+    Unauthorized:
+      description: The API key is missing, malformed or revoked.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              type: authentication_error
+              code: invalid_api_key
+              message: The API key provided is not valid.
+              param: null
+              request_id: req_2Fk8QpZ1
+    NotFound:
+      description: No resource with that ID exists in your account.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              type: invalid_request
+              code: resource_not_found
+              message: No shipment with ID ship_0000.
+              param: shipment_id
+              request_id: req_9Lm3TwX4
+    ValidationFailed:
+      description: The request is invalid. `param` names the first field with a problem.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              type: invalid_request
+              code: parameter_invalid
+              message: to.postal_code is not a valid postal code for GB.
+              param: to.postal_code
+              request_id: req_4Rt6YuI8
+    TooManyRequests:
+      description: Too many requests. Wait for the number of seconds in `Retry-After`, then try again.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            example: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              type: rate_limit_error
+              code: rate_limited
+              message: Too many requests. Retry after 1 second.
+              param: null
+              request_id: req_1Qa5ZsW3
+
   schemas:
-    Widget:
+    ShipmentStatus:
+      type: string
+      description: |
+        - `pending`: the label is bought and the parcel is waiting for collection.
+        - `in_transit`: the carrier has the parcel.
+        - `delivered`: the parcel was delivered.
+        - `returned`: the parcel is on its way back to the sender.
+        - `cancelled`: the shipment was cancelled before collection.
+      enum: [pending, in_transit, delivered, returned, cancelled]
+      example: in_transit
+
+    Service:
+      type: string
+      description: The delivery speed.
+      enum: [economy, standard, express]
+      example: standard
+
+    Address:
       type: object
+      required: [name, line1, city, postal_code, country]
+      properties:
+        name:
+          type: string
+          example: Ada Lovelace
+        company:
+          type: [string, "null"]
+          example: null
+        line1:
+          type: string
+          example: 12 Example Street
+        line2:
+          type: [string, "null"]
+          example: null
+        city:
+          type: string
+          example: London
+        state:
+          type: [string, "null"]
+          description: State, county or province, where the country uses one.
+          example: null
+        postal_code:
+          type: string
+          example: N1 7AB
+        country:
+          type: string
+          description: Two-letter ISO 3166-1 country code.
+          pattern: "^[A-Z]{2}$"
+          example: GB
+        phone:
+          type: [string, "null"]
+          description: Some carriers need a phone number for international deliveries.
+          example: "+44 20 7946 0000"
+        email:
+          type: [string, "null"]
+          format: email
+          description: Delivery notifications are sent here.
+          example: ada@example.com
+
+    Parcel:
+      type: object
+      required: [weight_grams, length_cm, width_cm, height_cm]
+      properties:
+        weight_grams:
+          type: integer
+          minimum: 1
+          maximum: 30000
+          example: 1200
+        length_cm:
+          type: number
+          example: 30
+        width_cm:
+          type: number
+          example: 20
+        height_cm:
+          type: number
+          example: 10
+
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+          description: The amount in the currency's smallest unit, such as pence or cents.
+          example: 695
+        currency:
+          type: string
+          description: Three-letter ISO 4217 currency code.
+          example: GBP
+
+    Customs:
+      type: object
+      description: Required for international shipments.
+      required: [contents, items]
+      properties:
+        contents:
+          type: string
+          description: What the parcel contains, as customs categorises it.
+          enum: [merchandise, gift, documents, sample, return]
+          example: merchandise
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [description, quantity, value, origin_country]
+            properties:
+              description:
+                type: string
+                example: Cotton T-shirt
+              quantity:
+                type: integer
+                minimum: 1
+                example: 2
+              value:
+                $ref: "#/components/schemas/Money"
+              hs_code:
+                type: [string, "null"]
+                description: The Harmonized System code, which speeds up customs clearance.
+                example: "610910"
+              origin_country:
+                type: string
+                description: Where the item was made, as a two-letter country code.
+                example: PT
+
+    ShipmentCreate:
+      type: object
+      required: [service, from, to, parcel]
+      properties:
+        service:
+          $ref: "#/components/schemas/Service"
+        from:
+          $ref: "#/components/schemas/Address"
+        to:
+          $ref: "#/components/schemas/Address"
+        parcel:
+          $ref: "#/components/schemas/Parcel"
+        customs:
+          $ref: "#/components/schemas/Customs"
+        reference:
+          type: [string, "null"]
+          description: Your own reference, such as an order number. Printed on the label.
+          maxLength: 50
+          example: order-10482
+        metadata:
+          type: object
+          description: Up to 20 key-value pairs for your own use. Sent back in webhooks.
+          additionalProperties:
+            type: string
+          example:
+            order_id: "10482"
+
+    Shipment:
+      type: object
+      required:
+        [id, object, status, service, carrier, tracking_number, from, to, parcel, rate, label_url, created_at]
       properties:
         id:
           type: string
-        name:
+          example: ship_8f2k4d
+        object:
           type: string
+          const: shipment
+          example: shipment
+        status:
+          $ref: "#/components/schemas/ShipmentStatus"
+        service:
+          $ref: "#/components/schemas/Service"
+        carrier:
+          type: string
+          description: The carrier that delivers the parcel.
+          example: Example Post
+        tracking_number:
+          type: string
+          example: EP123456785GB
+        tracking_url:
+          type: string
+          format: uri
+          example: https://track.example.com/EP123456785GB
+        from:
+          $ref: "#/components/schemas/Address"
+        to:
+          $ref: "#/components/schemas/Address"
+        parcel:
+          $ref: "#/components/schemas/Parcel"
+        rate:
+          $ref: "#/components/schemas/Money"
+        label_url:
+          type: string
+          format: uri
+          description: A link to the label PDF. It expires after 24 hours; retrieve the shipment for a fresh link.
+          example: https://files.example.com/labels/ship_8f2k4d.pdf
+        latest_event:
+          description: The most recent tracking event, or `null` before the first scan.
+          oneOf:
+            - $ref: "#/components/schemas/TrackingEvent"
+            - type: "null"
+        reference:
+          type: [string, "null"]
+          example: order-10482
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            order_id: "10482"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-10T09:14:03Z"
+        delivered_at:
+          type: [string, "null"]
+          format: date-time
+          example: null
+
+    ShipmentList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Shipment"
+        next_cursor:
+          type: [string, "null"]
+          description: Pass as `cursor` to get the next page. `null` on the last page.
+          example: eyJpZCI6InNoaXBfOGYyazRkIn0
+
+    TrackingEvent:
+      type: object
+      required: [id, status, description, occurred_at]
+      properties:
+        id:
+          type: string
+          example: evt_2Jd8Kq
+        status:
+          $ref: "#/components/schemas/ShipmentStatus"
+        description:
+          type: string
+          description: The carrier's description of the scan.
+          example: Arrived at the London sorting centre.
+        location:
+          type: [object, "null"]
+          description: Where the scan happened, when the carrier reports it.
+          properties:
+            city:
+              type: string
+              example: London
+            country:
+              type: string
+              example: GB
+        occurred_at:
+          type: string
+          format: date-time
+          example: "2026-12-11T06:42:00Z"
+
+    TrackingEventList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrackingEvent"
+        next_cursor:
+          type: [string, "null"]
+          example: null
+
+    DocumentType:
+      type: string
+      description: What the document is. Carriers use it to decide where the document goes.
+      enum: [commercial_invoice, certificate_of_origin, export_declaration, other]
+      example: commercial_invoice
+
+    Document:
+      type: object
+      required: [id, type, filename, size_bytes, created_at]
+      properties:
+        id:
+          type: string
+          example: doc_6Hn2Vb
+        type:
+          $ref: "#/components/schemas/DocumentType"
+        filename:
+          type: string
+          example: invoice-10482.pdf
+        size_bytes:
+          type: integer
+          example: 48213
+        description:
+          type: [string, "null"]
+          example: Commercial invoice for order 10482
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-10T09:20:41Z"
+
+    Rate:
+      type: object
+      required: [carrier, service, price, estimated_days]
+      properties:
+        carrier:
+          type: string
+          example: Example Post
+        service:
+          $ref: "#/components/schemas/Service"
+        price:
+          $ref: "#/components/schemas/Money"
+        estimated_days:
+          type: integer
+          description: Business days from collection to delivery.
+          example: 2
+
+    EventType:
+      type: string
+      description: The kind of change the event reports.
+      enum: [shipment.created, shipment.in_transit, shipment.delivered, shipment.returned, shipment.cancelled]
+      example: shipment.delivered
+
+    Event:
+      type: object
+      required: [id, type, created_at, data]
+      properties:
+        id:
+          type: string
+          example: whevt_9Ks3Lm
+        type:
+          $ref: "#/components/schemas/EventType"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-11T14:05:22Z"
+        data:
+          $ref: "#/components/schemas/Shipment"
+
+    WebhookEndpoint:
+      type: object
+      required: [id, url, events, enabled, created_at]
+      properties:
+        id:
+          type: string
+          example: we_3Kd9Lp
+        url:
+          type: string
+          format: uri
+          example: https://shop.example.com/webhooks/shipping
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventType"
+        enabled:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-01T12:00:00Z"
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [type, code, message, request_id]
+          properties:
+            type:
+              type: string
+              description: The broad category of the error.
+              enum: [authentication_error, invalid_request, rate_limit_error, api_error]
+              example: invalid_request
+            code:
+              type: string
+              description: A specific, stable code you can branch on, such as `parameter_invalid`.
+              example: parameter_invalid
+            message:
+              type: string
+              description: A human-readable explanation. Don't parse it; the wording may change.
+              example: to.postal_code is not a valid postal code for GB.
+            param:
+              type: [string, "null"]
+              description: The request field the error is about, in dot notation.
+              example: to.postal_code
+            request_id:
+              type: string
+              description: Include this when you contact support.
+              example: req_4Rt6YuI8
