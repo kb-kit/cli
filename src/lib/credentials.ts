@@ -95,6 +95,11 @@ export function fileStore(env: NodeJS.ProcessEnv = process.env): CredentialStore
   };
   const write = (data: Record<string, string>): void => {
     mkdirSync(configDir(env), { recursive: true });
+    try {
+      chmodSync(path, 0o600);
+    } catch {
+      // File does not exist yet; writeFileSync creates it with mode 0600.
+    }
     writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
     chmodSync(path, 0o600);
   };
