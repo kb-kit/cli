@@ -42,16 +42,44 @@ export function packageVersion(): string {
   }
 }
 
-export function openInBrowser(url: string): Promise<boolean> {
-  const [command, args] =
-    process.platform === 'darwin'
-      ? ['open', [url]]
-      : process.platform === 'win32'
-        ? ['cmd', ['/c', 'start', '""', url]]
-        : ['xdg-open', [url]];
+type SpawnLike = (
+  command: string,
+  args: string[],
+  options: { stdio: 'ignore'; detached: boolean; shell: false },
+) => { on(event: 'error', listener: () => void): unknown; unref(): void };
+
+export interface OpenInBrowserOptions {
+  platform?: NodeJS.Platform;
+  spawn?: SpawnLike;
+}
+
+/**
+ * Open an http(s) URL in the default browser. URLs can come from the server (the device-login
+ * `verification_uri_complete`), so anything else is refused, and no shell ever sees the URL:
+ * on Windows `cmd /c start` would re-parse `&`, `|` and `^`.
+ */
+export function openInBrowser(url: string, options: OpenInBrowserOptions = {}): Promise<boolean> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return Promise.resolve(false);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return Promise.resolve(false);
+  }
+  const href = parsed.href;
+  const platform = options.platform ?? process.platform;
+  const spawnImpl: SpawnLike = options.spawn ?? spawn;
+  const [command, args]: [string, string[]] =
+    platform === 'darwin'
+      ? ['open', [href]]
+      : platform === 'win32'
+        ? ['rundll32', ['url.dll,FileProtocolHandler', href]]
+        : ['xdg-open', [href]];
   return new Promise((resolve) => {
     try {
-      const child = spawn(command, args as string[], { stdio: 'ignore', detached: true });
+      const child = spawnImpl(command, args, { stdio: 'ignore', detached: true, shell: false });
       child.on('error', () => resolve(false));
       child.unref();
       setTimeout(() => resolve(true), 50);
@@ -92,7 +120,7 @@ export function createContext(
     fetch: fetchImpl,
     version,
     isTTY,
-    openUrl: overrides.openUrl ?? openInBrowser,
+    openUrl: overrides.openUrl ?? ((url) => openInBrowser(url)),
     sleep: overrides.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     prompt:
       overrides.prompt ?? (isTTY ? readlinePrompt : async (_question, defaultValue = '') => defaultValue),

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../src/program.js';
@@ -18,8 +18,21 @@ export interface RunOptions {
   isTTY?: boolean;
 }
 
+const createdTempDirs = new Set<string>();
+
+/** A fresh folder under the OS temp dir; removed by `cleanupTempDirs()` after each test file. */
 export function tempDir(prefix = 'kbkit-test-'): string {
-  return mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  createdTempDirs.add(dir);
+  return dir;
+}
+
+/** Delete every folder `tempDir()` created so far. Runs after each test file (test/setup.ts). */
+export function cleanupTempDirs(): void {
+  for (const dir of createdTempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  createdTempDirs.clear();
 }
 
 /** Isolated environment: own config dir, file credential store, no inherited token. */

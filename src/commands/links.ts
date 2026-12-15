@@ -1,6 +1,7 @@
 import pc from 'picocolors';
 import type { Context } from '../lib/context.js';
 import { ExitCode } from '../lib/exit-codes.js';
+import { positiveInteger, positiveNumber } from '../lib/options.js';
 import { loadProject } from '../lib/project.js';
 import { printDiagnostics } from '../lib/report.js';
 import { checkInternalLinks, type Diagnostic, summarize } from '../lib/validate.js';
@@ -13,13 +14,13 @@ export interface LinksOptions {
 }
 
 export async function links(ctx: Context, options: LinksOptions): Promise<number> {
+  const concurrency = positiveInteger('--concurrency', options.concurrency ?? '8');
+  const timeoutMs = Math.max(100, positiveNumber('--timeout', options.timeout ?? '10000'));
   const project = loadProject(ctx.cwd, { root: options.root });
   const diagnostics: Diagnostic[] = checkInternalLinks(project);
   let externalChecked = 0;
 
   if (options.external) {
-    const concurrency = Math.max(1, Number(options.concurrency ?? 8));
-    const timeoutMs = Math.max(100, Number(options.timeout ?? 10000));
     const occurrences = new Map<string, Array<{ file: string; line: number }>>();
     for (const page of project.pages) {
       for (const link of page.scan.links) {

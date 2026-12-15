@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync, watch } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { isIP } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import pc from 'picocolors';
 import type { Context } from '../lib/context.js';
@@ -66,6 +67,11 @@ export async function startDevServer(ctx: Context, options: DevOptions): Promise
   });
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (!allowedHost(request.headers.host, host)) {
+      response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('kbkit dev: unexpected Host header. Open the preview at the URL `kbkit dev` printed.');
+      return;
+    }
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = decodeURIComponent(url.pathname);
 
@@ -195,6 +201,31 @@ function listen(server: Server, port: number, host: string, attempts = 20): Prom
     };
     tryPort(port, attempts);
   });
+}
+
+/**
+ * DNS rebinding guard: a page on attacker.example can re-point its own name at 127.0.0.1 and then
+ * read the preview (including /__file/). The browser still sends `Host: attacker.example`, so only
+ * localhost, IP literals (no DNS involved, which keeps `--host 0.0.0.0` usable from other devices)
+ * and the configured --host name are served. The port is not checked, so port forwarding works.
+ */
+export function allowedHost(header: string | undefined, configuredHost: string): boolean {
+  if (!header) {
+    return false;
+  }
+  let hostname: string;
+  try {
+    hostname = new URL(`http://${header}`).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  const bare = hostname.replace(/^\[|\]$/g, '');
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    isIP(bare) !== 0 ||
+    hostname === configuredHost.toLowerCase()
+  );
 }
 
 function safeJoin(root: string, relativePath: string): string | null {

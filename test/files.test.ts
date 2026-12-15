@@ -52,6 +52,20 @@ describe('kbkit rename', () => {
     expect(readFileSync(join(cwd, 'docs/02-more/other.md'), 'utf8')).toContain('[guide](/start/guide)');
   });
 
+  it('rewrites only exact link targets, not ones that merely share a prefix', async () => {
+    const cwd = writeProject({
+      'kbkit.json': '{"root":"docs"}',
+      'docs/a.md': '# A\n',
+      'docs/a.mdx': '# A MDX\n',
+      'docs/b.md': '# B\n\n[a](./a.md) [ax](./a.mdx) [titled](./a.md "A page") [deep](./a.md#top)\n',
+    });
+    const result = await runCli(['mv', 'docs/a.md', 'docs/c.md'], { cwd });
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(cwd, 'docs/b.md'), 'utf8')).toContain(
+      '[a](./c.md) [ax](./a.mdx) [titled](./c.md "A page") [deep](./c.md#top)',
+    );
+  });
+
   it('rejects unknown pages and existing targets', async () => {
     const cwd = writeProject(files());
     expect((await runCli(['mv', 'docs/nope.md', 'docs/x.md'], { cwd })).code).toBe(2);
@@ -118,12 +132,15 @@ describe('kbkit llms', () => {
 
   it('fetches the deployed file with --remote', async () => {
     const fixture = await startFixture();
-    const cwd = writeProject({ 'kbkit.json': LINKED, 'docs/a.md': '# A' });
-    const result = await runCli(['llms', '--remote'], {
-      cwd,
-      env: testEnv(fixture.apiUrl, { KBKIT_TOKEN: TOKEN }),
-    });
-    expect(result.stdout).toBe('# Acme Docs\n\n> Docs for Acme\n');
-    await fixture.close();
+    try {
+      const cwd = writeProject({ 'kbkit.json': LINKED, 'docs/a.md': '# A' });
+      const result = await runCli(['llms', '--remote'], {
+        cwd,
+        env: testEnv(fixture.apiUrl, { KBKIT_TOKEN: TOKEN }),
+      });
+      expect(result.stdout).toBe('# Acme Docs\n\n> Docs for Acme\n');
+    } finally {
+      await fixture.close();
+    }
   });
 });

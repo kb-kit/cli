@@ -150,12 +150,21 @@ function rewriteTarget(
   return null;
 }
 
-/** Replace `](target` on one line only, so identical text elsewhere is untouched. */
+/**
+ * Replace the link target `](from` on one line only, so identical text elsewhere is untouched.
+ * The whole target must match: it has to be followed by `)`, `#` or whitespace (a title), so
+ * renaming `./a.md` leaves `](./a.mdx)` alone.
+ */
 function replaceLinkTarget(content: string, line: number, from: string, to: string): string {
   const lines = content.split('\n');
   const index = line - 1;
   if (lines[index] !== undefined) {
-    lines[index] = lines[index]!.split(`](${from}`).join(`](${to}`);
+    const pattern = new RegExp(`\\]\\(${escapeRegExp(from)}(?=[)#\\s])`, 'g');
+    lines[index] = lines[index]!.replace(pattern, () => `](${to}`);
   }
   return lines.join('\n');
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

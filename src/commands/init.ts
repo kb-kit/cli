@@ -69,7 +69,7 @@ export async function init(
     starter = await ctx.prompt('Starter', 'docs');
   }
   starter ??= 'docs';
-  if (!(starter in STARTERS)) {
+  if (!Object.hasOwn(STARTERS, starter)) {
     throw new CliError(
       `Unknown starter "${starter}". Choose one of: ${Object.keys(STARTERS).join(', ')}.`,
       ExitCode.UsageError,
