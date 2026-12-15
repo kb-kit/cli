@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pc from 'picocolors';
-import { ApiError, type KnowledgeBaseSummary, kbPath, type Me } from '../lib/api.js';
+import { ApiError, fetchText, type KnowledgeBaseSummary, kbPath, type Me } from '../lib/api.js';
 import type { Context } from '../lib/context.js';
 import { loadCredential, resolveStore } from '../lib/credentials.js';
 import { CliError, ExitCode } from '../lib/exit-codes.js';
@@ -30,19 +30,22 @@ export function compareVersions(a: string, b: string): number {
 /** Checks npm for a newer release. Never modifies the installation. */
 export async function upgrade(ctx: Context): Promise<number> {
   const registry = (ctx.env.npm_config_registry ?? 'https://registry.npmjs.org').replace(/\/+$/, '');
-  const response = await ctx
-    .fetch(`${registry}/${PACKAGE_NAME.replace('/', '%2F')}/latest`, {
-      headers: { Accept: 'application/json' },
-    })
-    .catch(() => null);
-  if (!response?.ok) {
+  const response = await fetchText(ctx.fetch, `${registry}/${PACKAGE_NAME.replace('/', '%2F')}/latest`, {
+    headers: { Accept: 'application/json' },
+  });
+  let latest: unknown;
+  try {
+    latest = response.ok ? (JSON.parse(response.text) as { version?: unknown }).version : undefined;
+  } catch {
+    latest = undefined;
+  }
+  if (typeof latest !== 'string') {
     throw new CliError(
-      'Could not check the npm registry for updates.',
+      `Could not check the npm registry for updates (HTTP ${response.status}).`,
       ExitCode.ApiError,
       'registry_unreachable',
     );
   }
-  const latest = ((await response.json()) as { version: string }).version;
   const outdated = compareVersions(latest, ctx.version) > 0;
   const command = `npm install -g ${PACKAGE_NAME}@latest`;
 
@@ -78,8 +81,8 @@ export async function doctor(ctx: Context): Promise<number> {
   const major = Number(process.versions.node.split('.')[0]);
   add(
     'Node.js',
-    major >= 20 ? 'ok' : 'fail',
-    `v${process.versions.node}${major >= 20 ? '' : ' (KBKit CLI needs Node 20 or newer)'}`,
+    major >= 22 ? 'ok' : 'fail',
+    `v${process.versions.node}${major >= 22 ? '' : ' (KBKit CLI needs Node 22 or newer)'}`,
   );
 
   const dir = configDir(ctx.env);
@@ -111,14 +114,16 @@ export async function doctor(ctx: Context): Promise<number> {
     }
   } else {
     try {
-      const response = await ctx.fetch(`${api.baseUrl}/me`, { headers: { Accept: 'application/json' } });
+      const response = await fetchText(ctx.fetch, `${api.baseUrl}/me`, {
+        headers: { Accept: 'application/json' },
+      });
       add(
         'API',
         response.status === 401 || response.ok ? 'ok' : 'fail',
         `${api.baseUrl} answered HTTP ${response.status}`,
       );
     } catch (error) {
-      add('API', 'fail', `${api.baseUrl} unreachable: ${(error as Error).message}`);
+      add('API', 'fail', (error as Error).message);
     }
     add('Authentication', 'warn', 'Not logged in; run `kbkit login`');
   }

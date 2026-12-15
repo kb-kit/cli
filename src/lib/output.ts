@@ -67,8 +67,42 @@ function normalizeError(error: unknown): CliError {
   if (error instanceof CliError) {
     return error;
   }
-  if (error instanceof Error) {
-    return new CliError(error.message, ExitCode.UsageError, 'unexpected_error');
+  if (isNetworkFailure(error)) {
+    return new CliError(
+      `Network request failed: ${networkReason(error)}`,
+      ExitCode.ApiError,
+      'network_error',
+      'Check your connection, or the API URL with `kbkit doctor`.',
+    );
   }
-  return new CliError(String(error), ExitCode.UsageError, 'unexpected_error');
+  const hint = 'This is a bug in kbkit. Please report it at https://github.com/kb-kit/cli/issues.';
+  if (error instanceof Error) {
+    return new CliError(error.message, ExitCode.InternalError, 'unexpected_error', hint);
+  }
+  return new CliError(String(error), ExitCode.InternalError, 'unexpected_error', hint);
+}
+
+/** A `fetch()` rejection that no command wrapped: undici's "fetch failed", or an abort or timeout. */
+function isNetworkFailure(error: unknown): error is Error {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') {
+    return true;
+  }
+  return error instanceof TypeError && error.message === 'fetch failed';
+}
+
+function networkReason(error: Error): string {
+  if (error.name === 'TimeoutError') {
+    return 'request timed out';
+  }
+  if (error.name === 'AbortError') {
+    return 'request aborted';
+  }
+  const cause = (error as Error & { cause?: { code?: unknown; message?: unknown } }).cause;
+  if (typeof cause?.code === 'string') {
+    return cause.code;
+  }
+  return typeof cause?.message === 'string' ? cause.message : error.message;
 }

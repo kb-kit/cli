@@ -5,6 +5,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import pc from 'picocolors';
 import type { Context } from '../lib/context.js';
 import { CliError, ExitCode } from '../lib/exit-codes.js';
+import type { Heading } from '../lib/markdown.js';
 import { loadProject, type NavNode, navigationTree, type Page, type Project } from '../lib/project.js';
 import { PageRenderer, type RenderMode } from '../lib/render.js';
 import { resolveRelative } from '../lib/validate.js';
@@ -271,11 +272,11 @@ function debounce(fn: () => void, ms: number): () => void {
   };
 }
 
-function navHtml(node: NavNode, current: Page | null): string {
+export function navHtml(node: NavNode, current: Page | null): string {
   const pages = node.pages
     .map(
       (page) =>
-        `<li><a href="${page.url}"${page === current ? ' aria-current="page"' : ''}>${escapeHtml(page.title)}</a></li>`,
+        `<li><a href="${escapeHtml(page.url)}"${page === current ? ' aria-current="page"' : ''}>${escapeHtml(page.title)}</a></li>`,
     )
     .join('');
   const children = node.children
@@ -287,6 +288,17 @@ function navHtml(node: NavNode, current: Page | null): string {
   return pages + children;
 }
 
+/** Table of contents: h2 and h3 only. */
+export function tocHtml(headings: Heading[]): string {
+  return headings
+    .filter((heading) => heading.level === 2 || heading.level === 3)
+    .map(
+      (heading) =>
+        `<li class="l${heading.level}"><a href="#${escapeHtml(heading.id)}">${escapeHtml(heading.text)}</a></li>`,
+    )
+    .join('');
+}
+
 function shell(
   project: Project,
   nav: NavNode,
@@ -295,13 +307,7 @@ function shell(
   mode: RenderMode,
   reason: string | null,
 ): string {
-  const toc = (page?.scan.headings ?? [])
-    .filter((heading) => heading.level === 2 || heading.level === 3)
-    .map(
-      (heading) =>
-        `<li class="l${heading.level}"><a href="#${heading.id}">${escapeHtml(heading.text)}</a></li>`,
-    )
-    .join('');
+  const toc = tocHtml(page?.scan.headings ?? []);
   const banner =
     mode === 'remote'
       ? 'Rendered by KBKit’s production markdown pipeline · your theme, header and footer are not applied locally'

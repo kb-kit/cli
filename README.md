@@ -8,7 +8,7 @@ kbkit init my-docs && cd my-docs
 kbkit dev
 ```
 
-Requires Node 20 or newer. The command is `kbkit`.
+Requires Node 22 or newer. The command is `kbkit`.
 
 ## Quick start
 
@@ -67,6 +67,7 @@ Every command accepts `--json` and prints exactly one JSON document on stdout. E
 | 2         | Usage error (bad flag, unknown page, missing `kbkit.json`)        |
 | 3         | Not logged in, or the token was rejected                          |
 | 4         | API or network error                                              |
+| 5         | Internal error (a bug in kbkit; please report it)                 |
 
 Environment variables:
 

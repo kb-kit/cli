@@ -73,7 +73,7 @@ export class ApiClient {
 
     const timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const timeout = AbortSignal.timeout(timeoutMs);
-    const signal = init.signal ? anySignal([init.signal, timeout]) : timeout;
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
 
     let response: Response;
     let text: string;
@@ -89,16 +89,9 @@ export class ApiClient {
       }
       text = await response.text();
     } catch (error) {
-      const reason =
-        timeout.aborted && signal.reason === timeout.reason
-          ? `request timed out after ${timeoutMs / 1000}s`
-          : signal.aborted
-            ? 'request aborted'
-            : (error as Error).message;
-      throw new CliError(
-        `Could not reach ${this.options.baseUrl}: ${reason}`,
-        ExitCode.ApiError,
-        'network_error',
+      throw networkError(
+        this.options.baseUrl,
+        failureReason(error, signal, timeout, timeoutMs),
         'Check your connection, or the API URL with `kbkit doctor`.',
       );
     }
@@ -129,20 +122,56 @@ export class ApiClient {
   }
 }
 
-/** `AbortSignal.any`, which only arrived in Node 20.3, with a fallback for earlier 20.x. */
-function anySignal(signals: AbortSignal[]): AbortSignal {
-  if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any(signals);
+/** Timeout for one-off requests outside the API client (npm registry, llms.txt, doctor probes). */
+export const FETCH_TIMEOUT_MS = 10_000;
+
+export interface TextResponse {
+  ok: boolean;
+  status: number;
+  text: string;
+}
+
+/**
+ * Fetch a URL and read its body as text, giving up after `timeoutMs`. Any failure to connect,
+ * a timeout or an abort becomes the same `network_error` CliError the API client throws.
+ */
+export async function fetchText(
+  fetch: FetchLike,
+  url: string,
+  init: RequestInit = {},
+  timeoutMs: number = FETCH_TIMEOUT_MS,
+): Promise<TextResponse> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  try {
+    const response = await fetch(url, { ...init, signal });
+    return { ok: response.ok, status: response.status, text: await response.text() };
+  } catch (error) {
+    throw networkError(
+      originOf(url),
+      failureReason(error, signal, timeout, timeoutMs),
+      'Check your connection and try again.',
+    );
   }
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (signal.aborted) {
-      controller.abort(signal.reason);
-      break;
-    }
-    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+}
+
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
   }
-  return controller.signal;
+}
+
+function failureReason(error: unknown, signal: AbortSignal, timeout: AbortSignal, timeoutMs: number): string {
+  if (timeout.aborted && signal.reason === timeout.reason) {
+    return `request timed out after ${timeoutMs / 1000}s`;
+  }
+  return signal.aborted ? 'request aborted' : (error as Error).message;
+}
+
+function networkError(target: string, reason: string, hint: string | undefined): CliError {
+  return new CliError(`Could not reach ${target}: ${reason}`, ExitCode.ApiError, 'network_error', hint);
 }
 
 export function toApiError(status: number, payload: unknown): ApiError {

@@ -28,7 +28,7 @@ The source of the **{{name}}** knowledge base, published with [KBKit](https://kb
 
 ## Preview
 
-Install the CLI (Node 20 or newer), then start the preview from this folder:
+Install the CLI (Node 22 or newer), then start the preview from this folder:
 
 ```bash
 npm install -g @kb-kit/cli
