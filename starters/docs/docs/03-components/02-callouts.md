@@ -85,7 +85,7 @@ Export anything you want to keep first.
 Callouts can hold code blocks too:
 
 :::note{title="Check your Node version"}
-The CLI needs Node 20 or newer.
+The CLI needs Node 22 or newer.
 
 ```bash
 node --version
@@ -94,7 +94,7 @@ node --version
 
 ~~~markdown
 :::note{title="Check your Node version"}
-The CLI needs Node 20 or newer.
+The CLI needs Node 22 or newer.
 
 ```bash
 node --version

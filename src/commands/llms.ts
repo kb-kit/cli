@@ -1,5 +1,5 @@
 import pc from 'picocolors';
-import { type KnowledgeBaseSummary, kbPath } from '../lib/api.js';
+import { fetchText, type KnowledgeBaseSummary, kbPath } from '../lib/api.js';
 import type { Context } from '../lib/context.js';
 import { CliError, ExitCode } from '../lib/exit-codes.js';
 import { loadProject, type NavNode, navigationTree, type Page } from '../lib/project.js';
@@ -23,7 +23,7 @@ export async function llms(ctx: Context, options: LlmsOptions): Promise<number> 
       await ctx.api().get<{ data: KnowledgeBaseSummary }>(kbPath(target.organization, target.knowledgeBase))
     ).data;
     const url = options.full ? kb.urls.llms_txt.replace(/llms\.txt$/, 'llms-full.txt') : kb.urls.llms_txt;
-    const response = await ctx.fetch(url, { headers: { Accept: 'text/plain' } });
+    const response = await fetchText(ctx.fetch, url, { headers: { Accept: 'text/plain' } });
     if (!response.ok) {
       throw new CliError(
         `Fetching ${url} returned HTTP ${response.status}.`,
@@ -31,7 +31,7 @@ export async function llms(ctx: Context, options: LlmsOptions): Promise<number> 
         'llms_unavailable',
       );
     }
-    const text = await response.text();
+    const text = response.text;
     ctx.out.line(text.trimEnd());
     ctx.out.result({ ok: true, source: 'remote', url, content: text });
     return ExitCode.Ok;

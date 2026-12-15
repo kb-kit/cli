@@ -11,6 +11,8 @@ export const ExitCode = {
   AuthRequired: 3,
   /** The API was unreachable or returned an unexpected error. */
   ApiError: 4,
+  /** An unexpected internal error: a bug in kbkit. */
+  InternalError: 5,
 } as const;
 
 export type ExitCodeValue = (typeof ExitCode)[keyof typeof ExitCode];

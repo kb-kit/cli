@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import pc from 'picocolors';
 import type { Context } from '../lib/context.js';
 import { CliError, ExitCode } from '../lib/exit-codes.js';
@@ -72,11 +72,7 @@ export async function rename(
   }
 
   if (!options.dryRun) {
-    for (const [path, content] of edits) {
-      writeFileSync(join(project.rootDir, ...path.split('/')), content);
-    }
-    mkdirSync(dirname(absoluteTarget), { recursive: true });
-    renameSync(page.absolutePath, absoluteTarget);
+    applyRename(project, page, absoluteTarget, fromPath, toPath, edits);
     ctx.out.success(
       `Moved and updated ${changes.length} link${changes.length === 1 ? '' : 's'} in ${edits.size} file${edits.size === 1 ? '' : 's'}.`,
     );
@@ -96,10 +92,69 @@ export async function rename(
   return ExitCode.Ok;
 }
 
+/**
+ * Move the page first, then write the link edits (the moved page's own edits go to its new path).
+ * If an edit cannot be written, restore the files already written and move the page back; if even
+ * that fails, say exactly which files were changed.
+ */
+function applyRename(
+  project: Project,
+  page: Page,
+  absoluteTarget: string,
+  fromPath: string,
+  toPath: string,
+  edits: Map<string, string>,
+): void {
+  mkdirSync(dirname(absoluteTarget), { recursive: true });
+  renameSync(page.absolutePath, absoluteTarget);
+
+  const originals = new Map(project.pages.map((source) => [source.path, source.content]));
+  const written: string[] = [];
+  const location = (path: string): string =>
+    join(project.rootDir, ...(path === fromPath ? toPath : path).split('/'));
+
+  for (const [path, content] of edits) {
+    try {
+      writeFileSync(location(path), content);
+      written.push(path);
+    } catch (error) {
+      const reason = `Could not update ${path}: ${(error as Error).message}.`;
+      const unrestored: string[] = [];
+      for (const done of written) {
+        try {
+          writeFileSync(location(done), originals.get(done)!);
+        } catch {
+          unrestored.push(done);
+        }
+      }
+      let movedBack = true;
+      try {
+        renameSync(absoluteTarget, page.absolutePath);
+      } catch {
+        movedBack = false;
+      }
+      if (movedBack && unrestored.length === 0) {
+        throw new CliError(
+          `${reason} The move was undone; nothing changed.`,
+          ExitCode.UsageError,
+          'rename_failed',
+        );
+      }
+      const changed = [...(movedBack ? [] : [`${fromPath} (moved to ${toPath})`]), ...unrestored];
+      throw new CliError(
+        `${reason} These files were already changed and could not be restored: ${changed.join(', ')}.`,
+        ExitCode.UsageError,
+        'rename_failed',
+        'Fix the file permissions, then check those files by hand or restore them from version control.',
+      );
+    }
+  }
+}
+
 function projectPath(project: Project, cwd: string, input: string): string {
   const absolute = resolve(cwd, input);
   const rel = toPosix(relative(project.rootDir, absolute));
-  if (rel.startsWith('..')) {
+  if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) {
     throw new CliError(`${input} is outside the docs root.`, ExitCode.UsageError, 'outside_root');
   }
   return input.endsWith('/') ? `${rel}/` : rel;

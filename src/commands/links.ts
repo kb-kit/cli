@@ -88,6 +88,8 @@ async function checkUrl(
         signal: controller.signal,
         headers: { 'User-Agent': `kbkit-cli/${ctx.version} (link checker)` },
       });
+      // Only the status matters: release the body so the connection can be reused or closed.
+      await releaseBody(response);
       if (response.ok) {
         return { ok: true, status: response.status };
       }
@@ -107,6 +109,14 @@ async function checkUrl(
     }
   }
   return { ok: false, reason: 'unreachable' };
+}
+
+async function releaseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Already consumed or locked; nothing left to release.
+  }
 }
 
 export async function mapLimit<T, R>(

@@ -4,7 +4,7 @@ slug: quickstart
 icon: lucide:zap
 ---
 
-This page takes you from a fresh `kbkit init` to a published knowledge base. You need Node 20 or newer and a KBKit account.
+This page takes you from a fresh `kbkit init` to a published knowledge base. You need Node 22 or newer and a KBKit account.
 
 ## Preview and publish
 
