@@ -18,8 +18,8 @@ export async function links(ctx: Context, options: LinksOptions): Promise<number
   let externalChecked = 0;
 
   if (options.external) {
-    const concurrency = Math.max(1, Number(options.concurrency ?? 8));
-    const timeoutMs = Math.max(100, Number(options.timeout ?? 10000));
+    const concurrency = parsePositiveInt(options.concurrency, 8, 'concurrency');
+    const timeoutMs = Math.max(100, parsePositiveInt(options.timeout, 10000, 'timeout'));
     const occurrences = new Map<string, Array<{ file: string; line: number }>>();
     for (const page of project.pages) {
       for (const link of page.scan.links) {
@@ -70,6 +70,17 @@ export async function links(ctx: Context, options: LinksOptions): Promise<number
     diagnostics,
   });
   return summary.errors > 0 ? ExitCode.IssuesFound : ExitCode.Ok;
+}
+
+function parsePositiveInt(value: string | undefined, fallback: number, name: string): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new Error(`Invalid --${name} value "${value}": expected a positive integer`);
+  }
+  return n;
 }
 
 async function checkUrl(
