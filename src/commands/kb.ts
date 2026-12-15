@@ -2,6 +2,7 @@ import pc from 'picocolors';
 import { type Deployment, type KnowledgeBaseSummary, kbPath } from '../lib/api.js';
 import type { Context } from '../lib/context.js';
 import { CliError, ExitCode } from '../lib/exit-codes.js';
+import { positiveInteger, positiveNumber } from '../lib/options.js';
 import { findProjectBase, readProjectConfig, requireLinkedConfig } from '../lib/project.js';
 
 export interface LinkedOptions {
@@ -38,6 +39,7 @@ const STATUS_ICON: Record<Deployment['status'], string> = {
 };
 
 export async function deploy(ctx: Context, options: DeployOptions): Promise<number> {
+  const timeoutSeconds = positiveNumber('--timeout', options.timeout ?? '600');
   const target = linkedKnowledgeBase(ctx, options);
   const api = ctx.api();
   const started = await api.post<{ data: Deployment; meta?: { deduplicated?: boolean } }>(
@@ -54,7 +56,7 @@ export async function deploy(ctx: Context, options: DeployOptions): Promise<numb
     return ExitCode.Ok;
   }
 
-  const deadline = Date.now() + Number(options.timeout ?? 600) * 1000;
+  const deadline = Date.now() + timeoutSeconds * 1000;
   let lastStatus = deployment.status;
   while (!deployment.finished) {
     if (Date.now() > deadline) {
@@ -94,6 +96,7 @@ export async function deploy(ctx: Context, options: DeployOptions): Promise<numb
 }
 
 export async function status(ctx: Context, options: LinkedOptions & { limit?: string }): Promise<number> {
+  const limit = positiveInteger('--limit', options.limit ?? '5');
   const target = linkedKnowledgeBase(ctx, options);
   const api = ctx.api();
   const [kb, deployments] = await Promise.all([
@@ -111,11 +114,7 @@ export async function status(ctx: Context, options: LinkedOptions & { limit?: st
       };
     }>(kbPath(target.organization, target.knowledgeBase)),
     api.get<{ data: Deployment[] }>(
-      kbPath(
-        target.organization,
-        target.knowledgeBase,
-        `/deployments?per_page=${Number(options.limit ?? 5)}`,
-      ),
+      kbPath(target.organization, target.knowledgeBase, `/deployments?per_page=${limit}`),
     ),
   ]);
 
@@ -176,8 +175,9 @@ export async function search(
   query: string,
   options: LinkedOptions & { limit?: string },
 ): Promise<number> {
+  const limit = positiveInteger('--limit', options.limit ?? '10');
   const target = linkedKnowledgeBase(ctx, options);
-  const params = new URLSearchParams({ q: query, limit: String(Number(options.limit ?? 10)) });
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
   const { data } = await ctx
     .api()
     .get<{ data: SearchHit[] }>(kbPath(target.organization, target.knowledgeBase, `/search?${params}`));

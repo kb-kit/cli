@@ -7,7 +7,11 @@ export interface ApiClientOptions {
   token?: string;
   fetch: FetchLike;
   userAgent: string;
+  /** Per-request timeout. Defaults to 30 seconds. */
+  timeoutMs?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 interface ErrorEnvelope {
   error?: { code?: string; message?: string; details?: Record<string, unknown> } | string;
@@ -46,7 +50,7 @@ export class ApiClient {
     method: string,
     path: string,
     body?: unknown,
-    init: { auth?: boolean; raw?: boolean } = {},
+    init: { auth?: boolean; raw?: boolean; signal?: AbortSignal } = {},
   ): Promise<T> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -67,27 +71,38 @@ export class ApiClient {
       headers.Authorization = `Bearer ${this.options.token}`;
     }
 
+    const timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal ? anySignal([init.signal, timeout]) : timeout;
+
     let response: Response;
+    let text: string;
     try {
       response = await this.options.fetch(`${this.options.baseUrl}${path}`, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
       });
+      if (response.status === 204) {
+        return undefined as T;
+      }
+      text = await response.text();
     } catch (error) {
+      const reason =
+        timeout.aborted && signal.reason === timeout.reason
+          ? `request timed out after ${timeoutMs / 1000}s`
+          : signal.aborted
+            ? 'request aborted'
+            : (error as Error).message;
       throw new CliError(
-        `Could not reach ${this.options.baseUrl}: ${(error as Error).message}`,
+        `Could not reach ${this.options.baseUrl}: ${reason}`,
         ExitCode.ApiError,
         'network_error',
         'Check your connection, or the API URL with `kbkit doctor`.',
       );
     }
 
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    const text = await response.text();
     let payload: unknown = text;
     try {
       payload = text === '' ? undefined : JSON.parse(text);
@@ -112,6 +127,22 @@ export class ApiClient {
   delete<T>(path: string): Promise<T> {
     return this.request<T>('DELETE', path);
   }
+}
+
+/** `AbortSignal.any`, which only arrived in Node 20.3, with a fallback for earlier 20.x. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any(signals);
+  }
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
 }
 
 export function toApiError(status: number, payload: unknown): ApiError {
