@@ -25,6 +25,14 @@ export function linkedKnowledgeBase(
   });
 }
 
+function positiveNumberOption(value: string | undefined, fallback: number, flag: string): number {
+  const parsed = Number(value ?? fallback);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new CliError(`Invalid ${flag}: expected a positive number.`, ExitCode.UsageError, 'invalid_option');
+  }
+  return parsed;
+}
+
 export interface DeployOptions extends LinkedOptions {
   wait?: boolean;
   timeout?: string;
@@ -38,6 +46,7 @@ const STATUS_ICON: Record<Deployment['status'], string> = {
 };
 
 export async function deploy(ctx: Context, options: DeployOptions): Promise<number> {
+  const timeoutSeconds = positiveNumberOption(options.timeout, 600, '--timeout');
   const target = linkedKnowledgeBase(ctx, options);
   const api = ctx.api();
   const started = await api.post<{ data: Deployment; meta?: { deduplicated?: boolean } }>(
@@ -54,7 +63,7 @@ export async function deploy(ctx: Context, options: DeployOptions): Promise<numb
     return ExitCode.Ok;
   }
 
-  const deadline = Date.now() + Number(options.timeout ?? 600) * 1000;
+  const deadline = Date.now() + timeoutSeconds * 1000;
   let lastStatus = deployment.status;
   while (!deployment.finished) {
     if (Date.now() > deadline) {
@@ -114,7 +123,7 @@ export async function status(ctx: Context, options: LinkedOptions & { limit?: st
       kbPath(
         target.organization,
         target.knowledgeBase,
-        `/deployments?per_page=${Number(options.limit ?? 5)}`,
+        `/deployments?per_page=${positiveNumberOption(options.limit, 5, '--limit')}`,
       ),
     ),
   ]);
@@ -177,7 +186,7 @@ export async function search(
   options: LinkedOptions & { limit?: string },
 ): Promise<number> {
   const target = linkedKnowledgeBase(ctx, options);
-  const params = new URLSearchParams({ q: query, limit: String(Number(options.limit ?? 10)) });
+  const params = new URLSearchParams({ q: query, limit: String(positiveNumberOption(options.limit, 10, '--limit')) });
   const { data } = await ctx
     .api()
     .get<{ data: SearchHit[] }>(kbPath(target.organization, target.knowledgeBase, `/search?${params}`));
