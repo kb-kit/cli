@@ -73,10 +73,16 @@ export class ApiClient {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
       });
     } catch (error) {
+      const name = (error as Error).name;
+      const reason =
+        name === 'TimeoutError' || name === 'AbortError'
+          ? 'request timed out after 30s'
+          : (error as Error).message;
       throw new CliError(
-        `Could not reach ${this.options.baseUrl}: ${(error as Error).message}`,
+        `Could not reach ${this.options.baseUrl}: ${reason}`,
         ExitCode.ApiError,
         'network_error',
         'Check your connection, or the API URL with `kbkit doctor`.',
