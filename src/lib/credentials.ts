@@ -15,7 +15,7 @@ export type CredentialStoreName = 'env' | 'keychain' | 'secret-service' | 'file'
 
 export interface CredentialStore {
   readonly name: Exclude<CredentialStoreName, 'env'>;
-  available(): boolean;
+  available(env?: NodeJS.ProcessEnv): boolean;
   get(account: string): string | undefined;
   set(account: string, token: string): void;
   delete(account: string): void;
@@ -56,10 +56,10 @@ export const macKeychain: CredentialStore = {
 /** Linux Secret Service (GNOME Keyring, KWallet) via `secret-tool`. */
 export const secretService: CredentialStore = {
   name: 'secret-service',
-  available: () =>
+  available: (env: NodeJS.ProcessEnv = process.env) =>
     process.platform === 'linux' &&
     commandExists('secret-tool') &&
-    Boolean(process.env.DBUS_SESSION_BUS_ADDRESS),
+    Boolean(env.DBUS_SESSION_BUS_ADDRESS),
   get(account) {
     const result = spawnSync('secret-tool', ['lookup', 'service', SERVICE, 'account', account], {
       encoding: 'utf8',
@@ -135,7 +135,7 @@ export function resolveStore(env: NodeJS.ProcessEnv = process.env): CredentialSt
     return fileStore(env);
   }
   for (const store of [macKeychain, secretService]) {
-    if (store.available()) {
+    if (store.available(env)) {
       return store;
     }
   }
