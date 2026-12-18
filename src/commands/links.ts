@@ -35,9 +35,7 @@ export async function links(ctx: Context, options: LinksOptions): Promise<number
       `Checking ${occurrences.size} external URLs (concurrency ${concurrency}, timeout ${timeoutMs}ms)…`,
     );
     const urls = [...occurrences.keys()];
-    const results = await mapLimit(urls, concurrency, (url) =>
-      checkUrl(ctx, url, timeoutMs),
-    );
+    const results = await mapLimit(urls, concurrency, (url) => checkUrl(ctx, url, timeoutMs));
     externalChecked = results.length;
     results.forEach((result, index) => {
       if (result.ok) {

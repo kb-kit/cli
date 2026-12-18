@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir } from './paths.js';
 
@@ -57,9 +57,7 @@ export const macKeychain: CredentialStore = {
 export const secretService: CredentialStore = {
   name: 'secret-service',
   available: (env: NodeJS.ProcessEnv = process.env) =>
-    process.platform === 'linux' &&
-    commandExists('secret-tool') &&
-    Boolean(env.DBUS_SESSION_BUS_ADDRESS),
+    process.platform === 'linux' && commandExists('secret-tool') && Boolean(env.DBUS_SESSION_BUS_ADDRESS),
   get(account) {
     const result = spawnSync('secret-tool', ['lookup', 'service', SERVICE, 'account', account], {
       encoding: 'utf8',
@@ -95,13 +93,17 @@ export function fileStore(env: NodeJS.ProcessEnv = process.env): CredentialStore
   };
   const write = (data: Record<string, string>): void => {
     mkdirSync(configDir(env), { recursive: true });
+    // Write a private temp file, then rename over the target: the token is never readable by others,
+    // a crash cannot leave a half-written file, and a symlink at `path` is replaced rather than followed.
+    const temp = `${path}.${process.pid}.tmp`;
     try {
-      chmodSync(path, 0o600);
-    } catch {
-      // File does not exist yet; writeFileSync creates it with mode 0600.
+      writeFileSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      chmodSync(temp, 0o600);
+      renameSync(temp, path);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
     }
-    writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-    chmodSync(path, 0o600);
   };
 
   return {
