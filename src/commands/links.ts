@@ -34,15 +34,14 @@ export async function links(ctx: Context, options: LinksOptions): Promise<number
     ctx.out.info(
       `Checking ${occurrences.size} external URLs (concurrency ${concurrency}, timeout ${timeoutMs}ms)…`,
     );
-    const results = await mapLimit([...occurrences.keys()], concurrency, (url) =>
-      checkUrl(ctx, url, timeoutMs),
-    );
+    const urls = [...occurrences.keys()];
+    const results = await mapLimit(urls, concurrency, (url) => checkUrl(ctx, url, timeoutMs));
     externalChecked = results.length;
     results.forEach((result, index) => {
       if (result.ok) {
         return;
       }
-      const url = [...occurrences.keys()][index]!;
+      const url = urls[index]!;
       for (const where of occurrences.get(url)!) {
         diagnostics.push({
           severity:
